@@ -21,6 +21,10 @@ html, body {
   align-items: center;
   justify-content: center;
   font-family: 'Orbitron', 'Courier New', monospace;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body::before {
@@ -51,6 +55,7 @@ canvas {
   max-width: 100%;
   height: auto;
   cursor: crosshair;
+  touch-action: none;
 }
 
 /* Scanlines overlay */
@@ -67,4 +72,219 @@ canvas {
   );
   pointer-events: none;
   z-index: 10;
+}
+
+/* ── Touch controls ──────────────────────────────────────────────────── */
+#touch-controls {
+  display: none;
+}
+
+.has-touch #touch-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  max-width: 900px;
+  padding: 8px 12px;
+  gap: 16px;
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+}
+
+.touch-dpad,
+.touch-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.touch-btn {
+  appearance: none;
+  border: 2px solid rgba(0, 255, 255, 0.55);
+  background: rgba(0, 10, 30, 0.6);
+  color: var(--neon-cyan);
+  font-family: 'Orbitron', monospace;
+  font-size: 20px;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 0 8px rgba(0,255,255,0.2),
+    inset 0 0 10px rgba(0,255,255,0.05);
+  transition: box-shadow 0.1s, background 0.1s, transform 0.05s;
+}
+
+.touch-btn:active {
+  background: rgba(0,255,255,0.2);
+  box-shadow:
+    0 0 18px rgba(0,255,255,0.5),
+    inset 0 0 15px rgba(0,255,255,0.15);
+  transform: scale(0.93);
+}
+
+.touch-left,
+.touch-right {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.touch-jump {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  font-size: 28px;
+  border-color: rgba(136, 0, 255, 0.65);
+  color: var(--neon-purple);
+  box-shadow:
+    0 0 10px rgba(136,0,255,0.25),
+    inset 0 0 12px rgba(136,0,255,0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.touch-jump:active {
+  background: rgba(136,0,255,0.2);
+  box-shadow:
+    0 0 22px rgba(136,0,255,0.5),
+    inset 0 0 15px rgba(136,0,255,0.15);
+}
+
+.touch-pause {
+  width: 44px;
+  height: 44px;
+  font-size: 14px;
+  border-color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.5);
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.touch-pause:active {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+}
+
+/* ── Fullscreen button ───────────────────────────────────────────────── */
+#touch-fullscreen {
+  display: none;
+}
+
+.has-touch #touch-fullscreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  z-index: 20;
+  border-color: rgba(0,255,255,0.3);
+  color: rgba(0,255,255,0.5);
+  opacity: 0.7;
+  background: rgba(0,0,0,0.5);
+}
+
+/* ── Orientation hint ────────────────────────────────────────────────── */
+#orient-hint {
+  display: none;
+}
+
+/* ── Mobile adjustments ──────────────────────────────────────────────── */
+.has-touch body {
+  flex-direction: column;
+}
+
+/* Portrait orientation on mobile — show rotate hint */
+@media (orientation: portrait) and (max-width: 768px) {
+  #orient-hint {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(2,0,5,0.95);
+    align-items: center;
+    justify-content: center;
+    color: var(--neon-cyan);
+    font-family: 'Orbitron', monospace;
+    font-size: 16px;
+    text-align: center;
+    padding: 32px;
+    animation: orientPulse 2s ease-in-out infinite;
+  }
+  #orient-hint span {
+    text-shadow: 0 0 12px rgba(0,255,255,0.5);
+    line-height: 1.6;
+  }
+}
+
+@keyframes orientPulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* Landscape mobile — tighten layout to fit controls below canvas */
+@media (max-height: 500px) {
+  html, body {
+    align-items: flex-start;
+  }
+  #game-wrapper {
+    border-width: 1px;
+    box-shadow:
+      0 0 6px rgba(0,255,255,0.3),
+      inset 0 0 10px rgba(0,0,30,0.5);
+  }
+  /* Disable scanlines on very small screens for performance */
+  #game-wrapper::after {
+    display: none;
+  }
+  .has-touch #touch-controls {
+    padding: 4px 10px;
+    position: fixed;
+    bottom: 0;
+  }
+  .touch-left, .touch-right {
+    width: 54px;
+    height: 54px;
+    font-size: 20px;
+  }
+  .touch-jump {
+    width: 66px;
+    height: 66px;
+    font-size: 24px;
+  }
+  .touch-pause {
+    width: 38px;
+    height: 38px;
+    font-size: 12px;
+  }
+}
+
+/* Very small screens (phones in landscape) */
+@media (max-height: 400px) {
+  .has-touch #touch-controls {
+    padding: 2px 8px;
+  }
+  .touch-left, .touch-right {
+    width: 46px;
+    height: 46px;
+    font-size: 18px;
+  }
+  .touch-jump {
+    width: 56px;
+    height: 56px;
+    font-size: 20px;
+  }
 }
