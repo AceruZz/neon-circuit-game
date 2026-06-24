@@ -1,0 +1,70 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  --neon-cyan: #00ffff;
+  --neon-pink: #ff00ff;
+  --neon-purple: #8800ff;
+  --neon-red: #ff2266;
+  --dark-bg: #020005;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--dark-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Orbitron', 'Courier New', monospace;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 50%, rgba(100,0,200,0.06) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+#game-wrapper {
+  position: relative;
+  border: 2px solid rgba(0, 255, 255, 0.5);
+  border-radius: 4px;
+  box-shadow:
+    0 0 12px rgba(0,255,255,0.4),
+    0 0 40px rgba(0,255,255,0.15),
+    0 0 80px rgba(100,0,255,0.1),
+    inset 0 0 30px rgba(0,0,30,0.8);
+  overflow: hidden;
+  /* Scale canvas for smaller screens */
+  max-width: 100vw;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+/* Scanlines overlay */
+#game-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 3px,
+    rgba(0,0,0,0.04) 3px,
+    rgba(0,0,0,0.04) 4px
+  );
+  pointer-events: none;
+  z-index: 10;
+}
