@@ -5,10 +5,12 @@ function startLvl(idx) {
   resetLevel(currentLevel);
   checkpointPos = null;
   timer = 0; deaths = 0;
+  phase = currentLevel.startPhase; phaseCd = 0; phaseFlash = 0;
+  volt = VOLT_MAX; combo = 0; comboBest = 0; comboIdleT = 0;
   particles = [];
-  cam.x = 0; cam.tx = 0;
   player.reset(currentLevel.spawn.x, currentLevel.spawn.y);
   player.blinkT = 0;
+  snapCamera(currentLevel);
   state = 'playing';
   ensureAudio();
 }
@@ -21,8 +23,7 @@ function triggerComplete() {
     saveBest();
   }
   sfxComplete();
-  if (levelIdx === levels.length - 1) { sfxWin(); state = 'win'; }
-  else                state = 'complete';
+  state = 'complete';
 }
 
 // ── Main loop ───────────────────────────────────────────────────────────
@@ -31,39 +32,29 @@ function update() {
 
   switch (state) {
     case 'menu':
-      if (pressed['Digit1']) { ensureAudio(); startLvl(0); }
-      if (pressed['Digit2']) { ensureAudio(); startLvl(1); }
-      if (pressed['Digit3']) { ensureAudio(); startLvl(2); }
-      if (pressed['Digit4']) { ensureAudio(); startLvl(3); }
-      if (pressed['Digit5']) { ensureAudio(); startLvl(4); }
-      if (pressed['Digit6']) { ensureAudio(); startLvl(5); }
-      if (pressed['Digit7']) { ensureAudio(); startLvl(6); }
-      if (pressed['Digit8']) { ensureAudio(); startLvl(7); }
-      if (pressed['Digit9']) { ensureAudio(); startLvl(8); }
+      for (let i = 0; i < LEVEL_DEFS.length; i++) {
+        if (pressed['Digit' + (i + 1)]) { ensureAudio(); startLvl(i); break; }
+      }
       break;
 
-    case 'playing':
+    case 'playing': {
       timer++;
-
       if (pressed['Escape'] || pressed['KeyP']) { state = 'paused'; break; }
       if (pressed['KeyR'])    { startLvl(levelIdx); break; }
 
-      // Update hazards
-      for (const dp of currentLevel.dispPlatforms) dp.update();
-      for (const l  of currentLevel.lasers)        l.update();
+      const lv = currentLevel;
+      if (phaseCd > 0) phaseCd--;
+      if (phaseFlash > 0) phaseFlash--;
+      for (const c of lv.crumbles) c.update();
+      for (const l of lv.lasers)   l.update();
+      for (const d of lv.drones)   d.update();
+      for (const s of lv.shards)   s.update();
 
-      // Update player
-      player.update(currentLevel);
-
-      // Camera
-      updateCamera(player.x, currentLevel.width);
-
-      // Particles
+      player.update(lv);
+      updateCamera(lv);
       particles = particles.filter(p => p.update());
-
-      // Screen shake
-      tickShake();
       break;
+    }
 
     case 'paused':
       if (pressed['Escape'] || pressed['KeyP']) state = 'playing';
@@ -73,18 +64,22 @@ function update() {
 
     case 'complete':
       if (pressed['Enter']) {
-        if (levelIdx < levels.length - 1) startLvl(levelIdx + 1);
-        else              state = 'win';
+        if (levelIdx < LEVEL_DEFS.length - 1) startLvl(levelIdx + 1);
+        else { particles = []; sfxWin(); state = 'win'; }
       }
-      if (pressed['Escape']) state = 'menu';
+      if (pressed['Escape']) { stopMusic(); state = 'menu'; }
       break;
 
     case 'win':
+      spawnConfetti();
+      particles = particles.filter(p => p.update());
       if (pressed['Enter'] || pressed['Escape']) { particles = []; state = 'menu'; }
       break;
   }
 
+  tickShake();
   clearPressed();
+  syncTouchControls();
 }
 
 function render() {
@@ -96,41 +91,16 @@ function render() {
     case 'menu':
       drawMenu();
       break;
-
     case 'playing':
-    case 'paused': {
-      const lv = currentLevel;
-      const cx = Math.round(cam.x);
-      drawBackground(lv, cx);
-      drawExit(lv.exit, cx);
-      for (const p  of lv.platforms)     drawPlatform(p.x, p.y, p.w, p.h || 20, cx);
-      for (const dp of lv.dispPlatforms) dp.draw(cx);
-      for (const s  of lv.spikes)        drawSpike(s.x, s.y, cx);
-      for (const l  of lv.lasers)        l.draw(cx);
-      for (const cp of lv.checkpoints)   drawCheckpoint(cp, cx);
-      for (const p  of particles)        p.draw(cx);
-      player.draw();
-      drawHUD(lv);
+    case 'paused':
+      drawWorld(currentLevel);
+      drawHUD(currentLevel);
       if (state === 'paused') drawPaused();
       break;
-    }
-
-    case 'complete': {
-      const lv = currentLevel;
-      const cx = Math.round(cam.x);
-      drawBackground(lv, cx);
-      drawExit(lv.exit, cx);
-      for (const p  of lv.platforms)     drawPlatform(p.x, p.y, p.w, p.h || 20, cx);
-      for (const dp of lv.dispPlatforms) dp.draw(cx);
-      for (const s  of lv.spikes)        drawSpike(s.x, s.y, cx);
-      for (const l  of lv.lasers)        l.draw(cx);
-      for (const cp of lv.checkpoints)   drawCheckpoint(cp, cx);
-      for (const p  of particles)        p.draw(cx);
-      player.draw();
+    case 'complete':
+      drawWorld(currentLevel);
       drawLevelComplete();
       break;
-    }
-
     case 'win':
       drawWinScreen();
       break;
@@ -139,11 +109,17 @@ function render() {
   ctx.restore();
 }
 
-function gameLoop() {
-  update();
+// Fixed 60 Hz simulation (deterministic; also keeps 120 Hz phones at game speed)
+const STEP_MS = 1000 / 60;
+let lastTs = 0, acc = 0;
+function gameLoop(ts) {
+  if (!lastTs) lastTs = ts;
+  acc += Math.min(100, ts - lastTs);
+  lastTs = ts;
+  while (acc >= STEP_MS) { update(); acc -= STEP_MS; }
   render();
   requestAnimationFrame(gameLoop);
 }
 
 // ── Init ────────────────────────────────────────────────────────────────
-gameLoop();
+requestAnimationFrame(gameLoop);

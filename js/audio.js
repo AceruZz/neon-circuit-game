@@ -39,11 +39,18 @@ function noise(dur, vol, delay = 0, hp = 0, lp = 20000) {
   const g = audioCtx.createGain();
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  let node = src;
   if (hp > 0) {
     const f = audioCtx.createBiquadFilter();
     f.type = 'highpass'; f.frequency.value = hp;
-    src.connect(f); f.connect(g);
-  } else { src.connect(g); }
+    node.connect(f); node = f;
+  }
+  if (lp < 20000) {
+    const f = audioCtx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = lp;
+    node.connect(f); node = f;
+  }
+  node.connect(g);
   g.connect(audioCtx.destination);
   src.start(t);
 }
@@ -65,6 +72,45 @@ const sfxComplete = () => {
 };
 const sfxWin = () => {
   [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.32, 'sine', 0.12, i * 0.09));
+};
+
+const sfxPhase = () => {
+  const up = phase === 'S';
+  tone(up ? 880 : 440, 0.09, 'triangle', 0.08, 0, up ? 1320 : 300);
+  noise(0.06, 0.05, 0, 3000);
+};
+const sfxDeny = () => {
+  tone(160, 0.08, 'square', 0.06);
+  tone(120, 0.08, 'square', 0.05, 0.06);
+};
+const sfxDash = () => {
+  noise(0.14, 0.12, 0, 900);
+  tone(600, 0.12, 'sawtooth', 0.05, 0, 1400);
+};
+const sfxWallJump = () => {
+  tone(340, 0.05, 'square', 0.05);
+  tone(520, 0.06, 'square', 0.04, 0.03);
+};
+const sfxRail = () => {
+  tone(220, 0.18, 'sawtooth', 0.04, 0, 440);
+  noise(0.18, 0.04, 0, 4000);
+};
+const sfxPound = () => {
+  tone(90, 0.22, 'sawtooth', 0.14, 0, 40);
+  noise(0.25, 0.2, 0, 60, 900);
+};
+const sfxBreak = () => {
+  noise(0.35, 0.22, 0, 200);
+  tone(180, 0.2, 'square', 0.07, 0, 60);
+};
+const sfxShard = () => {
+  const f = 880 * Math.pow(1.0595, Math.min(combo, 24));  // pitch rises with Overcharge
+  tone(f, 0.07, 'sine', 0.08);
+  tone(f * 1.5, 0.09, 'sine', 0.05, 0.04);
+};
+const sfxStomp = () => {
+  tone(300, 0.06, 'square', 0.08, 0, 120);
+  noise(0.1, 0.1, 0, 400);
 };
 
 // Generative synth beat

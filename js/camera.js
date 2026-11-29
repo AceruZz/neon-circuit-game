@@ -1,10 +1,27 @@
 // ── Camera ─────────────────────────────────────────────────────────────
-const cam = { x: 0, tx: 0 };
+// Follows on both axes. On touch devices SPARK is framed higher so the
+// thumbs/controls in the bottom band never cover the play area.
+const cam = { x: 0, y: 0 };
+const CAM_Y_ANCHOR = () => (document.body.classList.contains('has-touch') ? 0.45 : 0.55);
 
-function updateCamera(playerX, levelWidth) {
-  cam.tx = playerX + P_W / 2 - W / 2;
-  cam.tx = Math.max(0, Math.min(cam.tx, levelWidth - W));
-  cam.x += (cam.tx - cam.x) * 0.12;
+function cameraTarget(level) {
+  const tx = player.x + P_W / 2 - W / 2;
+  const ty = player.y + P_H / 2 - H * CAM_Y_ANCHOR();
+  return {
+    x: Math.max(0, Math.min(tx, level.width  - W)),
+    y: Math.max(0, Math.min(ty, level.height - H)),
+  };
+}
+
+function updateCamera(level) {
+  const t = cameraTarget(level);
+  cam.x += (t.x - cam.x) * 0.12;
+  cam.y += (t.y - cam.y) * 0.1;
+}
+
+function snapCamera(level) {
+  const t = cameraTarget(level);
+  cam.x = t.x; cam.y = t.y;
 }
 
 // ── Screen shake ───────────────────────────────────────────────────────

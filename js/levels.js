@@ -1,503 +1,253 @@
 // ── Level builder ──────────────────────────────────────────────────────
+// Platform flags: phase 'S'|'N' (solid only in that phase), wall (conductive:
+// wall-run / wall-jump), breakable (only a Ground Pound breaks it).
 function buildLevel(def) {
   return {
     name:        def.name,
+    code:        def.code,
     width:       def.width,
-    bgColors:    def.bgColors,
+    height:      def.height || H,
+    startPhase:  def.startPhase || 'S',
     spawn:       def.spawn,
     exit:        def.exit,
+    hints:       def.hints || [],
     checkpoints: def.checkpoints.map(c => ({ ...c, triggered: false })),
-    platforms:   def.platforms.map(p => ({ ...p, h: p.h || 20 })),
+    platforms:   def.platforms.map(p => ({ ...p, h: p.h || 20, broken: false })),
     spikes:      def.spikes || [],
-    dispPlatforms: (def.dispPlatforms || []).map(d => new DispPlatform(d)),
-    lasers:        (def.lasers || []).map(l => new LaserObj(l)),
+    crumbles:    (def.crumbles || []).map(d => new Crumble(d)),
+    lasers:      (def.lasers   || []).map(l => new Laser(l)),
+    rails:       (def.rails    || []).map(r => new Rail(r)),
+    drones:      (def.drones   || []).map(d => new Drone(d)),
+    shards:      (def.shards   || []).map(s => new Shard(s)),
   };
 }
 
 function resetLevel(level) {
   for (const cp of level.checkpoints) cp.triggered = false;
-  for (const dp of level.dispPlatforms) dp.reset();
-  for (const l  of level.lasers) { l.timer = l.offset; l.active = false; }
+  resetLevelObjects(level);
+}
+
+// Objects that restore on every respawn (checkpoints stay triggered)
+function resetLevelObjects(level) {
+  for (const p of level.platforms) p.broken = false;
+  for (const o of [...level.crumbles, ...level.lasers, ...level.drones, ...level.shards]) o.reset();
 }
 
 // ── Level definitions ──────────────────────────────────────────────────
+// Reference numbers (see GDD "Every mechanic is required"):
+//   max jump gap ≈ 290px (incl. coyote), jump height ≈ 164px,
+//   jump+dash gap ≈ 377px, jump+3 dashes ≈ 660px (measured: tools/measure-reach.js).
+// Each level has one GATE that is impossible without its mechanic.
 const LEVEL_DEFS = [
   /* ════════════════════════════════════════════════════════
-     LEVEL 1 ─ BOOT SEQUENCE
-     Introduces basic jumps + a spike gauntlet
+     1-1 COLD BOOT — GATE: Phase Shift
+     Full-height SIGNAL wall, later a NOISE wall.
      ════════════════════════════════════════════════════════ */
   {
-    name: 'BOOT SEQUENCE',
-    width: 2800,
-    bgColors: ['#050008', '#0d0025', '#050012'],
+    code: '1-1', name: 'COLD BOOT',
+    width: 2600, startPhase: 'S',
     spawn: { x: 80, y: 382 },
-    exit:  { x: 2670, y: 290 },
-    checkpoints: [
-      { x: 1255, y: 340 }
+    exit:  { x: 2480, y: 300 },
+    hints: [
+      { x: 470,  y: 250, text: 'SIGNAL WALL — PRESS SHIFT / ◆ TO PHASE' },
+      { x: 1380, y: 250, text: 'MAGENTA = SOLID ONLY IN NOISE' },
+      { x: 1730, y: 200, text: 'NOISE WALL — PHASE BACK' },
     ],
+    checkpoints: [{ x: 1680, y: 330 }],
     platforms: [
-      { x: 0,    y: 410, w: 300 },   // Start pad
-      { x: 345,  y: 395, w: 90  },   // First hop
-      { x: 485,  y: 375, w: 90  },   // Step up
-      { x: 620,  y: 390, w: 220 },   // Spike platform
-      { x: 890,  y: 375, w: 100 },   // After spikes
-      { x: 1040, y: 355, w: 90  },
-      { x: 1160, y: 340, w: 220 },   // Checkpoint
-      { x: 1430, y: 315, w: 80  },   // Ascending stairs
-      { x: 1560, y: 290, w: 80  },
-      { x: 1690, y: 265, w: 80  },
-      { x: 1820, y: 275, w: 180 },   // Breather
-      { x: 2050, y: 285, w: 80  },   // Gap run
-      { x: 2175, y: 285, w: 80  },
-      { x: 2305, y: 282, w: 80  },
-      { x: 2435, y: 285, w: 80  },
-      { x: 2560, y: 290, w: 220 },   // Exit pad
+      { x: 0,    y: 410, w: 1300, h: 90 },
+      { x: 600,  y: 0,   w: 40,   h: 410, phase: 'S' },   // GATE
+      { x: 1360, y: 370, w: 100, phase: 'N' },
+      { x: 1500, y: 350, w: 100, phase: 'N' },
+      { x: 1640, y: 330, w: 520, h: 170 },
+      { x: 1800, y: 0,   w: 40,  h: 330, phase: 'N' },    // GATE (reverse)
+      { x: 2200, y: 315, w: 100, phase: 'S' },
+      { x: 2340, y: 300, w: 260, h: 200 },
     ],
-    spikes: [
-      { x: 690, y: 390 },
-      { x: 722, y: 390 },
-      { x: 754, y: 390 },
-    ],
-    dispPlatforms: [],
-    lasers: [],
   },
 
   /* ════════════════════════════════════════════════════════
-     LEVEL 2 ─ CIRCUIT BREACH
-     Adds disappearing platforms + vertical lasers
+     1-2 SPLIT SIGNAL — GATE: mid-air Phase Shift
+     Take-off and landing platforms are in opposite phases.
      ════════════════════════════════════════════════════════ */
   {
-    name: 'CIRCUIT BREACH',
-    width: 3200,
-    bgColors: ['#000510', '#001535', '#000a20'],
-    spawn: { x: 80, y: 352 },
-    exit:  { x: 3050, y: 235 },
-    checkpoints: [
-      { x: 1255, y: 295 },
-      { x: 2325, y: 235 },
+    code: '1-2', name: 'SPLIT SIGNAL',
+    width: 3100, startPhase: 'S',
+    spawn: { x: 80, y: 382 },
+    exit:  { x: 2980, y: 300 },
+    hints: [
+      { x: 430,  y: 290, text: 'JUMP, THEN PHASE IN THE AIR' },
+      { x: 1180, y: 230, text: 'PHASE LASERS ONLY HURT IN THEIR COLOUR' },
     ],
+    checkpoints: [{ x: 1140, y: 330 }, { x: 1800, y: 330 }],
     platforms: [
-      { x: 0,    y: 380, w: 230 },   // Start
-      { x: 280,  y: 360, w: 90  },
-      { x: 420,  y: 335, w: 90  },
-      { x: 560,  y: 355, w: 90  },
-      { x: 700,  y: 325, w: 90  },
-      { x: 850,  y: 345, w: 120 },
-      { x: 1030, y: 315, w: 90  },
-      { x: 1170, y: 295, w: 220 },   // Checkpoint 1
-      // Disappearing zone → solid
-      { x: 1800, y: 278, w: 120 },
-      { x: 1980, y: 258, w: 80  },
-      { x: 2120, y: 240, w: 80  },
-      { x: 2240, y: 235, w: 220 },   // Checkpoint 2
-      // Laser zone
-      { x: 2500, y: 248, w: 100 },
-      { x: 2660, y: 248, w: 100 },
-      { x: 2820, y: 248, w: 100 },
-      { x: 2980, y: 242, w: 240 },   // Exit pad
-    ],
-    spikes: [
-      { x: 292, y: 360 },
-      { x: 432, y: 335 },
-      { x: 712, y: 325 },
-      { x: 862, y: 345 },
-      { x: 894, y: 345 },
-      { x: 1042, y: 315 },
-    ],
-    dispPlatforms: [
-      { x: 1550, y: 308, w: 72, delay: 58 },
-      { x: 1662, y: 292, w: 72, delay: 58 },
-      { x: 1774, y: 310, w: 72, delay: 58 },
+      { x: 0,    y: 410, w: 400, h: 90 },
+      { x: 470,  y: 390, w: 120, phase: 'S' },
+      { x: 720,  y: 360, w: 120, phase: 'N' },           // GATE: 320px from floor, 130px from S
+      { x: 910,  y: 330, w: 120, phase: 'S' },
+      { x: 1100, y: 330, w: 800, h: 170 },
+      { x: 1960, y: 300, w: 140, phase: 'N' },
+      { x: 2170, y: 270, w: 140, phase: 'S' },
+      { x: 2380, y: 300, w: 140, phase: 'N' },
+      { x: 2590, y: 300, w: 120, phase: 'S' },
+      { x: 2770, y: 300, w: 330, h: 200 },
     ],
     lasers: [
-      // Vertical barrier between post-cp2 platforms
-      { dir: 'v', x: 2594, y: 0, len: 248, onTime: 52, offTime: 58, offset: 0  },
-      { dir: 'v', x: 2754, y: 0, len: 248, onTime: 52, offTime: 58, offset: 55 },
+      { x: 1300, y: 0, len: 330, phase: 'S', offTime: 0 },
+      { x: 1440, y: 0, len: 330, phase: 'N', offTime: 0 },
+      { x: 1580, y: 0, len: 330, phase: 'S', offTime: 0 },
+      { x: 1720, y: 0, len: 330, phase: 'N', offTime: 0 },
     ],
   },
 
   /* ════════════════════════════════════════════════════════
-     LEVEL 3 ─ CORE MELTDOWN
-     Full gauntlet: dense spikes, fast lasers, disp. platforms
+     2-1 EXPRESS LANE — GATE: Volt Dash
+     330px gap (> max jump), 460px gap (2 dashes), 230px ledge (up-dash).
      ════════════════════════════════════════════════════════ */
   {
-    name: 'CORE MELTDOWN',
-    width: 3700,
-    bgColors: ['#080000', '#1a0008', '#0a0004'],
-    spawn: { x: 80, y: 337 },
-    exit:  { x: 3580, y: 232 },
-    checkpoints: [
-      { x: 1455, y: 260 },
-      { x: 2720, y: 240 },
+    code: '2-1', name: 'EXPRESS LANE',
+    width: 3400, startPhase: 'S',
+    spawn: { x: 80, y: 382 },
+    exit:  { x: 3330, y: 300 },
+    hints: [
+      { x: 560,  y: 280, text: 'TOO WIDE — JUMP + K / ⚡ TO DASH' },
+      { x: 1240, y: 250, text: 'DASH = I-FRAMES THROUGH LASERS' },
+      { x: 2140, y: 250, text: 'HOLD ↑ WHILE DASHING' },
+      { x: 2700, y: 110, text: 'SHARDS REFILL VOLT IN THE AIR' },
     ],
+    checkpoints: [{ x: 1150, y: 410 }, { x: 2160, y: 410 }],
     platforms: [
-      { x: 0,    y: 365, w: 190 },   // Start
-      { x: 240,  y: 345, w: 65  },
-      { x: 355,  y: 320, w: 65  },
-      { x: 470,  y: 345, w: 65  },
-      { x: 585,  y: 305, w: 65  },
-      { x: 700,  y: 335, w: 65  },
-      { x: 820,  y: 300, w: 80  },
-      { x: 955,  y: 280, w: 80  },
-      { x: 1090, y: 300, w: 80  },
-      { x: 1225, y: 268, w: 80  },
-      { x: 1380, y: 260, w: 170 },   // Checkpoint 1
-      // Laser gauntlet
-      { x: 1625, y: 288, w: 75  },
-      { x: 1780, y: 268, w: 75  },
-      { x: 1935, y: 288, w: 75  },
-      { x: 2080, y: 262, w: 130 },   // Safe zone
-      // Disappearing bridges
-      { x: 2450, y: 248, w: 120 },   // Solid after disps
-      // Checkpoint 2
-      { x: 2640, y: 240, w: 200 },
-      // Final gauntlet (small platforms w/ spikes)
-      { x: 2910, y: 252, w: 68  },
-      { x: 3040, y: 232, w: 68  },
-      { x: 3170, y: 252, w: 68  },
-      { x: 3305, y: 228, w: 68  },
-      { x: 3460, y: 240, w: 250 },   // Exit pad
-    ],
-    spikes: [
-      { x: 250,  y: 345 },
-      { x: 282,  y: 345 },
-      { x: 365,  y: 320 },
-      { x: 480,  y: 345 },
-      { x: 596,  y: 305 },
-      { x: 710,  y: 335 },
-      { x: 830,  y: 300 },
-      { x: 965,  y: 280 },
-      { x: 1100, y: 300 },
-      { x: 1235, y: 268 },
-      // Final gauntlet spikes (left-edge on each small platform)
-      { x: 2915, y: 252 },
-      { x: 3045, y: 232 },
-      { x: 3175, y: 252 },
-      { x: 3310, y: 228 },
-    ],
-    dispPlatforms: [
-      { x: 2260, y: 270, w: 66, delay: 44 },
-      { x: 2362, y: 254, w: 66, delay: 44 },
+      { x: 0,    y: 410, w: 700, h: 90 },
+      { x: 1030, y: 410, w: 510, h: 90 },              // GATE: 330px gap (jump max ≈290)
+      { x: 2000, y: 410, w: 500, h: 90 },              // 460px gap (needs 2 dashes)
+      { x: 2500, y: 180, w: 400, h: 320 },             // 230px ledge
+      { x: 3250, y: 300, w: 150, h: 200 },
     ],
     lasers: [
-      { dir: 'v', x: 1618, y: 0, len: 288, onTime: 42, offTime: 48, offset: 0  },
-      { dir: 'v', x: 1773, y: 0, len: 268, onTime: 42, offTime: 48, offset: 45 },
-      { dir: 'v', x: 1928, y: 0, len: 288, onTime: 42, offTime: 48, offset: 22 },
+      { x: 1350, y: 250, len: 160, onTime: 50, offTime: 50 },
+    ],
+    shards: [
+      { x: 1770, y: 330 }, { x: 3010, y: 150 }, { x: 3120, y: 170 },
     ],
   },
 
   /* ════════════════════════════════════════════════════════
-     LEVEL 4 ─ GRID RUNNER
-     Focuses on precise jumps over disappearing platforms
+     2-2 JUNCTION BOX — GATE: Rail Grind
+     1100px chasm: three dashes reach ≈660px, the rail + jump ≈1250px.
      ════════════════════════════════════════════════════════ */
   {
-    name: 'GRID RUNNER',
-    width: 3200,
-    bgColors: ['#1a001a', '#2a0035', '#0f0015'],
-    spawn: { x: 80, y: 350 },
-    exit:  { x: 3050, y: 250 },
-    checkpoints: [
-      { x: 1450, y: 280 }
+    code: '2-2', name: 'JUNCTION BOX',
+    width: 3000, startPhase: 'S',
+    spawn: { x: 80, y: 382 },
+    exit:  { x: 2900, y: 380 },
+    hints: [
+      { x: 560,  y: 300, text: 'LAND ON THE RAIL' },
+      { x: 1300, y: 290, text: 'RIDE TO THE END — JUMP FOR SPEED' },
     ],
+    checkpoints: [{ x: 1200, y: 410 }],
     platforms: [
-      { x: 0,    y: 380, w: 200 }, // Start
-      { x: 1350, y: 280, w: 200 }, // Checkpoint
-      { x: 2950, y: 250, w: 250 }, // Exit
+      { x: 0,    y: 410, w: 600, h: 90 },
+      { x: 1150, y: 410, w: 400, h: 90 },
+      { x: 2650, y: 380, w: 350, h: 120 },             // GATE: 1100px chasm
     ],
-    spikes: [
-      // Spikes on the checkpoint platform
-      { x: 1360, y: 280 },
-      { x: 1510, y: 280 },
-    ],
-    dispPlatforms: [
-      { x: 280,  y: 360, w: 60, delay: 40 },
-      { x: 420,  y: 340, w: 60, delay: 35 },
-      { x: 560,  y: 320, w: 60, delay: 30 },
-      { x: 700,  y: 300, w: 60, delay: 35 },
-      { x: 840,  y: 280, w: 60, delay: 30 },
-      { x: 980,  y: 260, w: 60, delay: 25 },
-      { x: 1120, y: 240, w: 60, delay: 30 },
-      // Post-checkpoint
-      { x: 1650, y: 260, w: 80, delay: 50 },
-      { x: 1800, y: 280, w: 80, delay: 40 },
-      { x: 1950, y: 300, w: 80, delay: 35 },
-      { x: 2100, y: 320, w: 80, delay: 40 },
-      { x: 2250, y: 300, w: 80, delay: 30 },
-      { x: 2400, y: 280, w: 80, delay: 25 },
-      { x: 2550, y: 260, w: 80, delay: 35 },
-      { x: 2700, y: 240, w: 80, delay: 30 },
-    ],
-    lasers: [],
-  },
-
-  /* ════════════════════════════════════════════════════════
-     LEVEL 5 ─ LASER DANCE
-     Heavy focus on lasers and tight timing
-     ════════════════════════════════════════════════════════ */
-  {
-    name: 'LASER DANCE',
-    width: 3500,
-    bgColors: ['#001100', '#002211', '#000a00'],
-    spawn: { x: 80, y: 350 },
-    exit:  { x: 3350, y: 250 },
-    checkpoints: [
-      { x: 1550, y: 280 }
-    ],
-    platforms: [
-      { x: 0,    y: 380, w: 200 },
-      { x: 300,  y: 380, w: 1000 }, // Long run
-      { x: 1400, y: 280, w: 300 }, // Checkpoint
-      { x: 1800, y: 280, w: 1400 }, // Long run 2
-      { x: 3300, y: 250, w: 200 }, // Exit
-    ],
-    spikes: [],
-    dispPlatforms: [],
-    lasers: [
-      { dir: 'v', x: 400, y: 0, len: 380, onTime: 30, offTime: 40, offset: 0 },
-      { dir: 'v', x: 550, y: 0, len: 380, onTime: 30, offTime: 40, offset: 20 },
-      { dir: 'v', x: 700, y: 0, len: 380, onTime: 30, offTime: 40, offset: 40 },
-      { dir: 'v', x: 850, y: 0, len: 380, onTime: 30, offTime: 40, offset: 60 },
-      { dir: 'v', x: 1000, y: 0, len: 380, onTime: 30, offTime: 40, offset: 80 },
-      { dir: 'v', x: 1150, y: 0, len: 380, onTime: 30, offTime: 40, offset: 100 },
-      
-      { dir: 'v', x: 1900, y: 0, len: 280, onTime: 20, offTime: 30, offset: 0 },
-      { dir: 'v', x: 2050, y: 0, len: 280, onTime: 20, offTime: 30, offset: 10 },
-      { dir: 'v', x: 2200, y: 0, len: 280, onTime: 20, offTime: 30, offset: 20 },
-      { dir: 'v', x: 2350, y: 0, len: 280, onTime: 20, offTime: 30, offset: 30 },
-      { dir: 'v', x: 2500, y: 0, len: 280, onTime: 20, offTime: 30, offset: 40 },
-      { dir: 'v', x: 2650, y: 0, len: 280, onTime: 20, offTime: 30, offset: 0 },
-      { dir: 'v', x: 2800, y: 0, len: 280, onTime: 20, offTime: 30, offset: 10 },
-      { dir: 'v', x: 2950, y: 0, len: 280, onTime: 20, offTime: 30, offset: 20 },
-      { dir: 'v', x: 3100, y: 0, len: 280, onTime: 20, offTime: 30, offset: 30 },
+    rails: [
+      { x1: 650,  y1: 380, x2: 1050, y2: 380 },
+      { x1: 1560, y1: 370, x2: 2300, y2: 340 },
     ],
   },
 
   /* ════════════════════════════════════════════════════════
-     LEVEL 6 ─ THE TOWER
-     Lots of verticality and stairs combined with spikes
+     3-1 COLD FORGE — GATE: Wall-jump / Wall-run
+     740px conductive shaft (jump + 3 up-dashes < 600px).
      ════════════════════════════════════════════════════════ */
   {
-    name: 'THE TOWER',
-    width: 3200,
-    bgColors: ['#0d0015', '#2b0035', '#0f001f'],
-    spawn: { x: 80, y: 350 },
-    exit:  { x: 3000, y: 380 },
-    checkpoints: [
-      { x: 1550, y: 150 }
+    code: '3-1', name: 'COLD FORGE',
+    width: 1800, height: 1100, startPhase: 'S',
+    spawn: { x: 80, y: 982 },
+    exit:  { x: 1700, y: 200 },
+    hints: [
+      { x: 420, y: 900, text: 'AMBER BLOCKS CRUMBLE' },
+      { x: 700, y: 800, text: 'JUMP BETWEEN CYAN WALLS' },
+      { x: 700, y: 830, text: 'HOLD JUMP + TOWARD WALL = WALL-RUN' },
     ],
+    checkpoints: [{ x: 930, y: 940 }],
     platforms: [
-      { x: 0,    y: 380, w: 150 },
-      { x: 200,  y: 340, w: 80 },
-      { x: 320,  y: 300, w: 80 },
-      { x: 440,  y: 260, w: 80 },
-      { x: 560,  y: 220, w: 80 },
-      { x: 680,  y: 180, w: 80 },
-      { x: 800,  y: 140, w: 80 },
-      { x: 920,  y: 180, w: 80 },
-      { x: 1040, y: 220, w: 80 },
-      { x: 1160, y: 260, w: 80 },
-      { x: 1280, y: 220, w: 80 },
-      { x: 1400, y: 180, w: 80 },
-      { x: 1520, y: 150, w: 150 }, // Checkpoint
-      { x: 1750, y: 150, w: 60 },
-      { x: 1880, y: 190, w: 60 },
-      { x: 2010, y: 230, w: 60 },
-      { x: 2140, y: 270, w: 60 },
-      { x: 2270, y: 310, w: 60 },
-      { x: 2400, y: 350, w: 60 },
-      { x: 2530, y: 390, w: 60 },
-      { x: 2660, y: 350, w: 60 },
-      { x: 2790, y: 390, w: 60 },
-      { x: 2950, y: 380, w: 250 }, // Exit
+      { x: 0,    y: 1010, w: 500, h: 90 },
+      { x: 860,  y: 940,  w: 240, h: 160 },
+      { x: 860,  y: 140,  w: 40,  h: 750, wall: true },  // left wall (50px walk-in gap)
+      { x: 1010, y: 200,  w: 40,  h: 740, wall: true },  // right wall — GATE
+      { x: 1050, y: 200,  w: 750, h: 40 },
     ],
-    spikes: [
-      { x: 230, y: 340 },
-      { x: 470, y: 260 },
-      { x: 830, y: 140 },
-      { x: 1190, y: 260 },
-      { x: 1770, y: 150 },
-      { x: 2030, y: 230 },
-      { x: 2290, y: 310 },
-      { x: 2550, y: 390 },
-    ],
-    dispPlatforms: [],
-    lasers: [],
-  },
-
-  /* ════════════════════════════════════════════════════════
-     LEVEL 7 ─ ILLUSION
-     Almost everything disappears, very few safe spots
-     ════════════════════════════════════════════════════════ */
-  {
-    name: 'ILLUSION',
-    width: 3800,
-    bgColors: ['#001a1a', '#003333', '#000d0d'],
-    spawn: { x: 80, y: 350 },
-    exit:  { x: 3600, y: 250 },
-    checkpoints: [
-      { x: 1800, y: 280 }
-    ],
-    platforms: [
-      { x: 0,    y: 380, w: 150 },
-      { x: 1750, y: 280, w: 150 }, // Checkpoint
-      { x: 3550, y: 250, w: 250 }, // Exit
-    ],
-    spikes: [],
-    dispPlatforms: [
-      { x: 220,  y: 360, w: 90, delay: 20 },
-      { x: 380,  y: 340, w: 90, delay: 20 },
-      { x: 540,  y: 360, w: 90, delay: 20 },
-      { x: 700,  y: 340, w: 90, delay: 20 },
-      { x: 860,  y: 320, w: 90, delay: 20 },
-      { x: 1020, y: 340, w: 90, delay: 20 },
-      { x: 1180, y: 320, w: 90, delay: 20 },
-      { x: 1340, y: 300, w: 90, delay: 20 },
-      { x: 1500, y: 280, w: 90, delay: 20 },
-      
-      { x: 2000, y: 280, w: 70, delay: 15 },
-      { x: 2150, y: 260, w: 70, delay: 15 },
-      { x: 2300, y: 280, w: 70, delay: 15 },
-      { x: 2450, y: 300, w: 70, delay: 15 },
-      { x: 2600, y: 280, w: 70, delay: 15 },
-      { x: 2750, y: 260, w: 70, delay: 15 },
-      { x: 2900, y: 240, w: 70, delay: 15 },
-      { x: 3050, y: 260, w: 70, delay: 15 },
-      { x: 3200, y: 280, w: 70, delay: 15 },
-      { x: 3350, y: 260, w: 70, delay: 15 },
-    ],
-    lasers: [],
-  },
-
-  /* ════════════════════════════════════════════════════════
-     LEVEL 8 ─ NEON HELL
-     Extremely tight jumps and laser arrays
-     ════════════════════════════════════════════════════════ */
-  {
-    name: 'NEON HELL',
-    width: 4000,
-    bgColors: ['#2a0000', '#4a0000', '#1a0000'],
-    spawn: { x: 80, y: 350 },
-    exit:  { x: 3800, y: 250 },
-    checkpoints: [
-      { x: 2000, y: 280 }
-    ],
-    platforms: [
-      { x: 0,    y: 380, w: 120 },
-      { x: 200,  y: 360, w: 60 },
-      { x: 350,  y: 340, w: 60 },
-      { x: 500,  y: 360, w: 60 },
-      { x: 650,  y: 320, w: 60 },
-      { x: 800,  y: 340, w: 60 },
-      { x: 950,  y: 300, w: 60 },
-      { x: 1100, y: 320, w: 60 },
-      { x: 1250, y: 280, w: 60 },
-      { x: 1400, y: 300, w: 60 },
-      { x: 1550, y: 260, w: 60 },
-      { x: 1700, y: 280, w: 60 },
-      { x: 1850, y: 280, w: 60 },
-      { x: 1980, y: 280, w: 100 }, // Checkpoint
-      
-      { x: 2200, y: 260, w: 50 },
-      { x: 2350, y: 260, w: 50 },
-      { x: 2500, y: 260, w: 50 },
-      { x: 2650, y: 260, w: 50 },
-      { x: 2800, y: 260, w: 50 },
-      { x: 2950, y: 260, w: 50 },
-      { x: 3100, y: 260, w: 50 },
-      { x: 3250, y: 260, w: 50 },
-      { x: 3400, y: 260, w: 50 },
-      { x: 3550, y: 260, w: 50 },
-      { x: 3750, y: 250, w: 250 }, // Exit
-    ],
-    spikes: [
-      { x: 360, y: 340 },
-      { x: 660, y: 320 },
-      { x: 960, y: 300 },
-      { x: 1260, y: 280 },
-      { x: 1560, y: 260 },
-    ],
-    dispPlatforms: [],
-    lasers: [
-      { dir: 'v', x: 2260, y: 0, len: 260, onTime: 35, offTime: 40, offset: 0 },
-      { dir: 'v', x: 2410, y: 0, len: 260, onTime: 35, offTime: 40, offset: 15 },
-      { dir: 'v', x: 2560, y: 0, len: 260, onTime: 35, offTime: 40, offset: 30 },
-      { dir: 'v', x: 2710, y: 0, len: 260, onTime: 35, offTime: 40, offset: 0 },
-      { dir: 'v', x: 2860, y: 0, len: 260, onTime: 35, offTime: 40, offset: 15 },
-      { dir: 'v', x: 3010, y: 0, len: 260, onTime: 35, offTime: 40, offset: 30 },
-      { dir: 'v', x: 3160, y: 0, len: 260, onTime: 35, offTime: 40, offset: 0 },
-      { dir: 'v', x: 3310, y: 0, len: 260, onTime: 35, offTime: 40, offset: 15 },
-      { dir: 'v', x: 3460, y: 0, len: 260, onTime: 35, offTime: 40, offset: 30 },
+    crumbles: [
+      { x: 560, y: 980, w: 100 },
+      { x: 720, y: 960, w: 100 },
     ],
   },
 
   /* ════════════════════════════════════════════════════════
-     LEVEL 9 ─ SYSTEM PURGE
-     The final gauntlet combining all mechanics
+     4-1 ANTENNA — GATE: Ground Pound
+     The exit room is sealed under a cracked slab.
      ════════════════════════════════════════════════════════ */
   {
-    name: 'SYSTEM PURGE',
-    width: 5000,
-    bgColors: ['#050015', '#1a0033', '#0a0025'],
-    spawn: { x: 80, y: 380 },
-    exit:  { x: 4800, y: 200 },
-    checkpoints: [
-      { x: 1600, y: 300 },
-      { x: 3300, y: 250 }
+    code: '4-1', name: 'ANTENNA',
+    width: 2600, height: 900, startPhase: 'S',
+    spawn: { x: 80, y: 382 },
+    exit:  { x: 2500, y: 800 },
+    hints: [
+      { x: 760,  y: 280, text: 'STOMP DRONES FROM ABOVE' },
+      { x: 1880, y: 300, text: 'CRACKED FLOOR — JUMP + ↓ TO POUND' },
     ],
+    checkpoints: [{ x: 1560, y: 410 }],
     platforms: [
-      { x: 0,    y: 410, w: 200 },
-      { x: 300,  y: 390, w: 100 },
-      { x: 550,  y: 350, w: 100 },
-      { x: 800,  y: 390, w: 100 },
-      { x: 1050, y: 350, w: 100 },
-      { x: 1300, y: 310, w: 100 },
-      { x: 1550, y: 300, w: 200 }, // Checkpoint 1
-      
-      { x: 2500, y: 280, w: 150 }, // Safe zone mid
-      { x: 3250, y: 250, w: 200 }, // Checkpoint 2
-      
-      { x: 3600, y: 250, w: 80 },
-      { x: 3800, y: 230, w: 80 },
-      { x: 4000, y: 210, w: 80 },
-      { x: 4200, y: 190, w: 80 },
-      { x: 4400, y: 170, w: 80 },
-      { x: 4750, y: 200, w: 250 }, // Exit
+      { x: 0,    y: 410, w: 1900, h: 90 },
+      { x: 1900, y: 410, w: 200,  h: 30, breakable: true },  // GATE
+      { x: 2100, y: 0,   w: 40,   h: 600 },
+      { x: 1880, y: 800, w: 720,  h: 100 },
     ],
-    spikes: [
-      { x: 340, y: 390 },
-      { x: 840, y: 390 },
-      { x: 1340, y: 310 },
-      
-      { x: 3620, y: 250 },
-      { x: 3820, y: 230 },
-      { x: 4020, y: 210 },
-      { x: 4220, y: 190 },
-      { x: 4420, y: 170 },
+    drones: [
+      { x: 820,  y: 375, range: 260 },
+      { x: 1200, y: 375, range: 200, speed: 1.8 },
     ],
-    dispPlatforms: [
-      { x: 1850, y: 280, w: 70, delay: 30 },
-      { x: 2000, y: 260, w: 70, delay: 30 },
-      { x: 2150, y: 280, w: 70, delay: 30 },
-      { x: 2300, y: 300, w: 70, delay: 30 },
-      
-      { x: 2750, y: 260, w: 60, delay: 25 },
-      { x: 2900, y: 240, w: 60, delay: 25 },
-      { x: 3050, y: 260, w: 60, delay: 25 },
+  },
+
+  /* ════════════════════════════════════════════════════════
+     5-1 FIREWALL — every mechanic in one run
+     Phase wall → dash gap → rail chasm → wall shaft → pound slab.
+     ════════════════════════════════════════════════════════ */
+  {
+    code: '5-1', name: 'FIREWALL',
+    width: 4700, height: 1000, startPhase: 'S',
+    spawn: { x: 80, y: 882 },
+    exit:  { x: 4560, y: 880 },
+    hints: [
+      { x: 4000, y: 120, text: 'FINAL UPLINK BELOW' },
+    ],
+    checkpoints: [{ x: 1420, y: 910 }, { x: 3040, y: 880 }, { x: 3560, y: 160 }],
+    platforms: [
+      { x: 0,    y: 910, w: 1000, h: 90 },
+      { x: 600,  y: 0,   w: 40,   h: 910, phase: 'S' },   // phase gate
+      { x: 1330, y: 910, w: 550,  h: 90 },               // dash gate (330px)
+      { x: 2980, y: 880, w: 510,  h: 120 },              // rail gate (1100px)
+      { x: 3300, y: 100, w: 40,   h: 730, wall: true },  // wall shaft (720px, 50px walk-in gap)
+      { x: 3450, y: 160, w: 40,   h: 720, wall: true },
+      { x: 3490, y: 160, w: 510,  h: 40 },
+      { x: 4000, y: 160, w: 200,  h: 30, breakable: true }, // pound gate
+      { x: 4200, y: 0,   w: 40,   h: 600 },
+      { x: 3490, y: 880, w: 1210, h: 120 },
+    ],
+    rails: [
+      { x1: 1890, y1: 870, x2: 2620, y2: 840 },
     ],
     lasers: [
-      { dir: 'v', x: 1920, y: 0, len: 280, onTime: 30, offTime: 40, offset: 0 },
-      { dir: 'v', x: 2070, y: 0, len: 260, onTime: 30, offTime: 40, offset: 20 },
-      { dir: 'v', x: 2220, y: 0, len: 280, onTime: 30, offTime: 40, offset: 40 },
-      { dir: 'v', x: 2370, y: 0, len: 300, onTime: 30, offTime: 40, offset: 0 },
-      
-      { dir: 'v', x: 3700, y: 0, len: 250, onTime: 25, offTime: 35, offset: 0 },
-      { dir: 'v', x: 3900, y: 0, len: 230, onTime: 25, offTime: 35, offset: 15 },
-      { dir: 'v', x: 4100, y: 0, len: 210, onTime: 25, offTime: 35, offset: 30 },
-      { dir: 'v', x: 4300, y: 0, len: 190, onTime: 25, offTime: 35, offset: 0 },
-      { dir: 'v', x: 4500, y: 0, len: 170, onTime: 25, offTime: 35, offset: 15 },
-      { dir: 'v', x: 4650, y: 0, len: 170, onTime: 25, offTime: 35, offset: 30 },
+      { x: 1150, y: 760, len: 150, phase: 'N', offTime: 0 },
     ],
-  }
+    drones: [
+      { x: 3600, y: 125, range: 250 },
+    ],
+    shards: [
+      { x: 2200, y: 800 }, { x: 2420, y: 790 },
+    ],
+  },
 ];
 
 // Build runtime level objects
