@@ -99,7 +99,8 @@ const STICK_R     = 52;   // max knob travel (px)
 const STICK_DEAD  = 0.2;
 
 function initTouchControls() {
-  const forced = new URLSearchParams(location.search).has('touch');
+  // ?touch or #touch forces touch controls (embedded viewers pass only a plain #hash)
+  const forced = new URLSearchParams(location.search).has('touch') || location.hash === '#touch';
   if (!isMobile && !forced) return;
 
   const wrap = document.createElement('div');
@@ -207,13 +208,11 @@ function toggleFullscreen() {
   const el = document.documentElement;
   if (!document.fullscreenElement && !document.webkitFullscreenElement) {
     const rfs = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (rfs) rfs.call(el).catch(() => {});
-    if (screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock('landscape').catch(() => {});
-    }
+    try { Promise.resolve(rfs && rfs.call(el)).catch(() => {}); } catch (e) { /* not allowed here */ }
+    try { Promise.resolve(screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); } catch (e) {}
   } else {
     const efs = document.exitFullscreen || document.webkitExitFullscreen;
-    if (efs) efs.call(document).catch(() => {});
+    try { Promise.resolve(efs && efs.call(document)).catch(() => {}); } catch (e) {}
   }
 }
 
